@@ -30,7 +30,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--mut);font-size:.9rem}
 <div><label>Colors (no footage)</label><select id="sty"><option value="0">Neon night</option><option value="1">Sunrise</option><option value="2">Ocean</option><option value="3">Forest</option></select></div></div>
 <details><summary>Optional keys (stay in this browser)</summary>
 <div class="g2"><div><label>Pexels key · free stock footage</label><input id="pk" type="password"></div><div><label>Claude key</label><input id="ak" type="password"></div><div><label>OpenAI key</label><input id="ok" type="password"></div></div></details>
-<button class="g" id="sc1">1 · Write / split script</button><button id="go">✨ Make video</button>
+<button class="g" id="tv">🔊 Test voice</button><button class="g" id="sc1">1 · Write / split script</button><button id="go">✨ Make video</button>
 <div id="st"></div><div class="bar"><i id="pb"></i></div></div>
 <div class="card" id="scc" hidden><b>Edit any scene, then press Make video</b><div id="cards"></div></div>
 <div class="card"><canvas id="cv" width="1280" height="720"></canvas></div>
@@ -102,16 +102,17 @@ async function save(b,n){
 async function step1(){const topic=$('topic').value.trim();if(!topic)throw new Error('Type a topic or script first.');
   st('Writing the script…');meta=await getScript(topic);ytitle=meta.title||topic;scenes=meta.scenes;cards();st('Script ready. Edit any scene, then press Make video.')}
 async function make(){
+  const ac=new AudioContext();ac.resume();
   if(!$('scc').hidden===false)await step1();
   readCards();if(!scenes.length)throw new Error('No scenes.');
   ['pk','ak','ok'].forEach(k=>{try{localStorage['fv_'+k]=key(k)}catch(e){}});
   const sh=+$('res').value,lw=Math.round(sh*16/9);[W,H]=$('asp').value==='p'?[sh,lw]:[lw,sh];cv.width=W;cv.height=H;pal=PAL[+$('sty').value];curI=-1;
-  const ac=new AudioContext();await ac.resume();let vc=$('vc').value;
+  await ac.resume();let vc=$('vc').value;
   try{
     if(vc==='native')for(let k=0;k<scenes.length;k++){st(`Making the voice ${k+1}/${scenes.length}…`);scenes[k].buf=await nvoice(scenes[k].narration,ac)}
     else if(vc.startsWith('k:'))for(let k=0;k<scenes.length;k++){st(`Making the voice ${k+1}/${scenes.length}…`);scenes[k].buf=await kvoice(scenes[k].narration,ac,vc.slice(2))}
     else if(vc.startsWith('o:')){if(!key('ok'))throw new Error('OpenAI voice needs an OpenAI key.');for(let k=0;k<scenes.length;k++){st(`Making the voice ${k+1}/${scenes.length}…`);scenes[k].buf=await ovoice(scenes[k].narration,ac,vc.slice(2))}}
-  }catch(e){console.warn(e);st('Voice engine failed ('+(e.message||e)+'). Using the browser voice instead.');vc='browser';scenes.forEach(s=>delete s.buf)}
+  }catch(e){if(vc==='native'||vc.startsWith('o:'))throw new Error('Voice failed: '+(e.message||JSON.stringify(e))+'. Tap Test voice. Phone: Settings > Languages & input > Text-to-speech.');console.warn(e);st('Voice engine failed ('+(e.message||e)+'). Using the browser voice instead.');vc='browser';scenes.forEach(s=>delete s.buf)}
   scenes.forEach(s=>s.d=s.buf?Math.max(3,s.buf.duration+.7):Math.max(4,s.narration.split(' ').length/2.5+1));scenes.total=scenes.reduce((a,s)=>a+s.d,0);
   if(key('pk')){let n=0;st('Finding stock footage…');await Promise.all(scenes.map(async s=>{s.v=await clip(s.query);st(`Finding stock footage… ${++n}/${scenes.length}`)}))}
   let tab=null,tat=null;
@@ -134,5 +135,8 @@ $('cp').onclick=()=>{$('meta').select();document.execCommand('copy');st('Copied.
 $('th').onclick=async()=>{if(busy||!scenes.length)return;curI=-1;draw(Math.min(1.5,scenes[0].d-.5));const u=Math.min(W,H)/1080;cx.save();cx.fillStyle='rgba(0,0,0,.55)';cx.fillRect(0,H*.6,W,H*.4);cx.fillStyle='#ffe14d';cx.textAlign='center';cx.textBaseline='middle';cx.font=`900 ${100*u}px system-ui,sans-serif`;
   wrap((ytitle||'').toUpperCase(),W*.9).slice(0,2).forEach((l,k)=>cx.fillText(l,W/2,H*.74+k*115*u));cx.restore();save(await new Promise(r=>cv.toBlob(r,'image/jpeg',.92)),'thumbnail.jpg')};
 if(isApp()){$('vc').value='native';$('res').value='720'}
+$('tv').onclick=async()=>{try{if(!isApp())return st('Test voice works inside the Android app.');const ac=new AudioContext();await ac.resume();st('Asking the phone voice…');
+  const b=await nvoice('Voice test. If you can hear this, narration works.',ac);const x=ac.createBufferSource();x.buffer=b;x.connect(ac.destination);x.start();st('OK: voice made ('+b.duration.toFixed(1)+' seconds). You should hear it now.')}
+  catch(e){st('Voice problem: '+(e.message||JSON.stringify(e)))}};
 scenes=[{headline:'Your video starts here',narration:'Type a topic and press make video.',d:5}];scenes.total=5;ytitle='Free Video Studio';draw(1);
 </script></body></html>
