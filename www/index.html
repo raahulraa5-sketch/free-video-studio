@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Free Video Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f6f6fa;--fg:#14141c;--card:#fff;--mut:#6a6a7c;--ac:#6d4aff;--bd:#dedee8}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0d14;--fg:#f2f2f8;--card:#171721;--mut:#9b9bb0;--bd:#2a2a3a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}h1{font-size:1.45rem;margin:8px 0 2px}.s{color:var(--mut);margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+textarea,input,select{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit}
+textarea{min-height:90px;resize:vertical}label{display:block;font-size:.82rem;color:var(--mut);margin:10px 0 4px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{padding:12px 16px;border:0;border-radius:10px;background:var(--ac);color:#fff;font:600 1rem system-ui;cursor:pointer;margin:10px 6px 0 0}
+button.g{background:var(--bg);color:var(--fg);border:1px solid var(--bd)}button:disabled{opacity:.5}
+canvas,video{width:100%;max-height:78vh;object-fit:contain;background:#000;border-radius:12px;display:block}
+#st{color:var(--mut);font-size:.9rem;margin-top:8px;min-height:1.3em}.bar{height:6px;background:var(--bd);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ac)}
+.sc{border:1px solid var(--bd);border-radius:12px;padding:10px;margin-top:8px}.sc b{font-size:.8rem;color:var(--mut)}
+details{margin-top:10px}summary{cursor:pointer;color:var(--mut);font-size:.9rem}
+</style></head><body><main>
+<h1>🎬 Free Video Studio</h1><p class="s">Text in, YouTube video out. Voice, captions and music are made on your own device, so there are no limits.</p>
+<div class="card">
+<label>Your topic, or your full script (blank line = new scene)</label>
+<textarea id="topic" placeholder="e.g. Why the sky is blue"></textarea>
+<div class="g2"><div><label>Script</label><select id="eng"><option value="own">My text is the script (free)</option><option value="anthropic">AI writes it: Claude key</option><option value="openai">AI writes it: OpenAI key</option></select></div>
+<div><label>Voice</label><select id="vc"><option value="native">Phone voice (free, saved in video)</option><option value="k:af_heart">Free AI voice · Heart (US woman)</option><option value="k:am_michael">Free AI voice · Michael (US man)</option><option value="k:bf_emma">Free AI voice · Emma (UK woman)</option><option value="k:bm_george">Free AI voice · George (UK man)</option><option value="browser">Browser voice (share tab audio)</option><option value="o:nova">OpenAI voice (key)</option></select></div>
+<div><label>Shape</label><select id="asp"><option value="l">YouTube 16:9</option><option value="p">Shorts 9:16</option></select></div>
+<div><label>Quality</label><select id="res"><option value="1080">Full HD 1080p</option><option value="2160">Ultra HD 4K (slow)</option><option value="720">HD 720p</option></select></div>
+<div><label>Scenes (AI script)</label><select id="len"><option value="5">5 (~1 min)</option><option value="10">10 (~2 min)</option><option value="18">18 (~4 min)</option></select></div>
+<div><label>Colors (no footage)</label><select id="sty"><option value="0">Neon night</option><option value="1">Sunrise</option><option value="2">Ocean</option><option value="3">Forest</option></select></div></div>
+<details><summary>Optional keys (stay in this browser)</summary>
+<div class="g2"><div><label>Pexels key · free stock footage</label><input id="pk" type="password"></div><div><label>Claude key</label><input id="ak" type="password"></div><div><label>OpenAI key</label><input id="ok" type="password"></div></div></details>
+<button class="g" id="sc1">1 · Write / split script</button><button id="go">✨ Make video</button>
+<div id="st"></div><div class="bar"><i id="pb"></i></div></div>
+<div class="card" id="scc" hidden><b>Edit any scene, then press Make video</b><div id="cards"></div></div>
+<div class="card"><canvas id="cv" width="1280" height="720"></canvas></div>
+<div class="card" id="out" hidden><video id="vid" controls playsinline></video>
+<button id="dl">⬇ Download video</button><button class="g" id="th">🖼 Thumbnail</button><button class="g" id="cp">📋 Copy YouTube text</button>
+<textarea id="meta" readonly style="margin-top:10px;min-height:150px"></textarea></div>
+</main>
+<script>
+const $=i=>document.getElementById(i),cv=$('cv'),cx=cv.getContext('2d'),st=t=>$('st').textContent=t,key=k=>$(k).value.trim();
+const PAL=[[['#1b0b4d','#6d28d9','#0ea5e9'],'#7dd3fc'],[['#7c2d12','#f97316','#fde047'],'#fff7ed'],[['#04263f','#0369a1','#22d3ee'],'#e0f2fe'],[['#052e16','#15803d','#a3e635'],'#f0fdf4']];
+['pk','ak','ok'].forEach(k=>{try{$(k).value=localStorage['fv_'+k]||''}catch(e){}});
+let W=1280,H=720,scenes=[],pal=PAL[0],busy=false,curI=-1,ytitle='',vblob=null,ext='webm',meta={},kk=null;
+const parts=[...Array(60)].map(()=>({x:Math.random(),y:Math.random(),r:Math.random()*3+1,v:Math.random()*.04+.01,p:Math.random()*6}));
+async function llm(prompt){
+  if($('eng').value==='openai'){const r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key('ok')},body:JSON.stringify({model:'gpt-4o-mini',response_format:{type:'json_object'},messages:[{role:'user',content:prompt}]})});
+    if(!r.ok)throw new Error('OpenAI: '+(await r.text()).slice(0,200));return JSON.parse((await r.json()).choices[0].message.content)}
+  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':key('ak'),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:6000,messages:[{role:'user',content:prompt}]})});
+  if(!r.ok)throw new Error('Claude: '+(await r.text()).slice(0,200));const t=(await r.json()).content[0].text;return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}
+async function getScript(txt){
+  if($('eng').value==='own'){const p=txt.split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean);
+    return{title:p[0].split(' ').slice(0,10).join(' '),description:'',tags:[],scenes:p.map(s=>({headline:s.split(' ').slice(0,5).join(' '),narration:s,query:s.split(/\s+/).filter(w=>w.length>4).slice(0,2).join(' ')}))}}
+  if($('eng').value==='openai'&&!key('ok'))throw new Error('Add your OpenAI key under "Optional keys".');
+  if($('eng').value==='anthropic'&&!key('ak'))throw new Error('Add your Claude key under "Optional keys".');
+  return llm(`Write a narrated YouTube explainer video script about: "${txt}". Return ONLY JSON: {"title":"catchy YouTube title","description":"2-sentence YouTube description","tags":["tag"],"scenes":[{"headline":"max 6 words","narration":"2-3 friendly spoken sentences, 28-40 words","query":"2-3 word stock footage search"}]}. Exactly ${$('len').value} scenes: scene 1 a strong hook, last scene a call to action.`)}
+function cards(){$('cards').innerHTML='';scenes.forEach((s,i)=>{const d=document.createElement('div');d.className='sc';d.innerHTML=`<b>Scene ${i+1}</b><input class="h" placeholder="Headline"><textarea class="n" placeholder="Narration"></textarea><input class="q" placeholder="Footage search words">`;
+  d.querySelector('.h').value=s.headline;d.querySelector('.n').value=s.narration;d.querySelector('.q').value=s.query||'';$('cards').appendChild(d)});$('scc').hidden=false}
+function readCards(){scenes=[...document.querySelectorAll('.sc')].map(d=>({headline:d.querySelector('.h').value,narration:d.querySelector('.n').value.trim(),query:d.querySelector('.q').value})).filter(s=>s.narration)}
+async function nvoice(text,ac){const r=await Capacitor.Plugins.TtsFile.synth({text,lang:'en-US'});const b=atob(r.wav),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return ac.decodeAudioData(u.buffer)}
+async function kokoro(){if(kk)return kk;st('Loading the free AI voice (first time downloads ~90 MB, then it is cached)…');
+  const{KokoroTTS}=await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.0/+esm');kk=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});return kk}
+async function kvoice(text,ac,v){const k=await kokoro(),a=await k.generate(text,{voice:v}),b=ac.createBuffer(1,a.audio.length,a.sampling_rate);b.copyToChannel(a.audio,0);return b}
+async function ovoice(text,ac,v){const r=await fetch('https://api.openai.com/v1/audio/speech',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key('ok')},body:JSON.stringify({model:'tts-1',voice:v,input:text,response_format:'mp3'})});
+  if(!r.ok)throw new Error('Voice: '+(await r.text()).slice(0,200));return ac.decodeAudioData(await r.arrayBuffer())}
+async function clip(q){
+  if(!q||!key('pk'))return null;
+  try{const r=await fetch(`https://api.pexels.com/videos/search?query=${encodeURIComponent(q)}&per_page=5&orientation=${W>H?'landscape':'portrait'}`,{headers:{Authorization:key('pk')}});
+    const j=await r.json();if(!j.videos||!j.videos.length)return null;const v=j.videos[Math.floor(Math.random()*Math.min(3,j.videos.length))];
+    const f=v.video_files.filter(f=>f.file_type==='video/mp4'&&f.width>=Math.min(W,H)*.9).sort((a,b)=>a.width-b.width)[0]||v.video_files[0];
+    const el=document.createElement('video');el.muted=true;el.loop=true;el.playsInline=true;el.src=URL.createObjectURL(await(await fetch(f.link)).blob());await el.play();el.pause();return el}catch(e){return null}}
+function wrap(t,max){const w=t.split(' '),L=[];let c='';for(const x of w){if(cx.measureText(c+' '+x).width>max&&c){L.push(c);c=x}else c=c?c+' '+x:x}L.push(c);return L}
+function draw(t){
+  let a=0,i=0;for(;i<scenes.length-1&&t>=a+scenes[i].d;i++)a+=scenes[i].d;
+  const s=scenes[i],lt=t-a,p=lt/s.d,u=Math.min(W,H)/1080;
+  if(i!==curI){const o=scenes[curI];if(o&&o.v)o.v.pause();curI=i;if(s.v){s.v.currentTime=0;s.v.play().catch(()=>{})}}
+  const g=cx.createLinearGradient(0,0,W*(.5+.5*Math.cos(i+lt*.05)),H);pal[0].forEach((c,k)=>g.addColorStop(k/2,c));cx.fillStyle=g;cx.fillRect(0,0,W,H);
+  if(s.v&&s.v.videoWidth){const v=s.v,r=Math.max(W/v.videoWidth,H/v.videoHeight)*(1.02+p*.04),w=v.videoWidth*r,h=v.videoHeight*r;cx.drawImage(v,(W-w)/2,(H-h)/2,w,h)}
+  else{cx.save();cx.globalAlpha=.5;for(const q of parts){cx.fillStyle=pal[1];cx.beginPath();cx.arc(((q.x+Math.sin(t*.3+q.p)*.02)%1)*W,(((q.y-t*q.v)%1)+1)%1*H,q.r*u*1.5,0,7);cx.fill()}cx.restore()}
+  const o=cx.createLinearGradient(0,0,0,H);o.addColorStop(0,'rgba(0,0,0,.25)');o.addColorStop(.6,'rgba(0,0,0,.15)');o.addColorStop(1,'rgba(0,0,0,.7)');cx.fillStyle=o;cx.fillRect(0,0,W,H);
+  cx.textAlign='center';cx.textBaseline='middle';cx.shadowColor='rgba(0,0,0,.6)';cx.shadowBlur=24*u;
+  const ha=Math.max(0,Math.min(1,lt/.4,(3.2-lt)/.5));
+  if(ha>0){cx.save();cx.globalAlpha=ha;cx.fillStyle='#fff';const big=i===0;cx.font=`800 ${(big?112:90)*u}px system-ui,sans-serif`;
+    const L=wrap(big&&ytitle?ytitle:s.headline,W*.82);L.forEach((l,k)=>cx.fillText(l,W/2,H*.42+(k-(L.length-1)/2)*(big?126:102)*u+(1-Math.min(1,lt/.5))*40*u));cx.restore()}
+  const w=s.narration.split(' '),idx=Math.min(w.length-1,Math.floor(w.length*Math.min(1,lt/Math.max(1,s.d-.7)))),c0=Math.floor(idx/7)*7;
+  cx.font=`700 ${50*u}px system-ui,sans-serif`;const L=wrap(w.slice(c0,c0+7).join(' '),W*.8),y=H*(W>H?.86:.76);
+  L.forEach((l,k)=>{cx.strokeStyle='rgba(0,0,0,.85)';cx.lineWidth=8*u;cx.lineJoin='round';cx.strokeText(l,W/2,y+k*62*u);cx.fillStyle='#fff';cx.fillText(l,W/2,y+k*62*u)});
+  cx.shadowBlur=0;return i}
+function music(ac,out,gain){const m=ac.createGain();m.gain.value=gain;m.connect(out);const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=1100;f.connect(m);
+  const ch=[[220,277.2,329.6],[196,246.9,293.7],[174.6,220,261.6],[196,246.9,329.6]],t0=ac.currentTime,N=Math.ceil(scenes.total/4)+2;
+  for(let b=0;b<N;b++)ch[b%4].forEach(fr=>{const o=ac.createOscillator(),e=ac.createGain();o.type='sawtooth';o.frequency.value=fr;o.detune.value=Math.random()*12-6;
+    e.gain.setValueAtTime(0,t0+b*4);e.gain.linearRampToValueAtTime(.25,t0+b*4+1.5);e.gain.linearRampToValueAtTime(0,t0+b*4+4.2);o.connect(e);e.connect(f);o.start(t0+b*4);o.stop(t0+b*4+4.3)})}
+const fmt=t=>{t=Math.round(t);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+function mkMeta(){let a=0;const ch=scenes.map(s=>{const l=fmt(a)+' '+s.headline;a+=s.d;return l}).join('\n');
+  $('meta').value=ytitle+'\n\n'+(meta.description||'')+'\n\nChapters:\n'+ch+(meta.tags&&meta.tags.length?'\n\nTags: '+meta.tags.join(', '):'')}
+const isApp=()=>window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform();
+async function save(b,n){
+  if(isApp()){try{const data=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(b)});
+    const w=await Capacitor.Plugins.Filesystem.writeFile({path:n,data,directory:'CACHE'});await Capacitor.Plugins.Share.share({title:n,url:w.uri})}catch(e){st('Save failed: '+(e.message||e))}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click()}
+async function step1(){const topic=$('topic').value.trim();if(!topic)throw new Error('Type a topic or script first.');
+  st('Writing the script…');meta=await getScript(topic);ytitle=meta.title||topic;scenes=meta.scenes;cards();st('Script ready. Edit any scene, then press Make video.')}
+async function make(){
+  if(!$('scc').hidden===false)await step1();
+  readCards();if(!scenes.length)throw new Error('No scenes.');
+  ['pk','ak','ok'].forEach(k=>{try{localStorage['fv_'+k]=key(k)}catch(e){}});
+  const sh=+$('res').value,lw=Math.round(sh*16/9);[W,H]=$('asp').value==='p'?[sh,lw]:[lw,sh];cv.width=W;cv.height=H;pal=PAL[+$('sty').value];curI=-1;
+  const ac=new AudioContext();await ac.resume();let vc=$('vc').value;
+  try{
+    if(vc==='native')for(let k=0;k<scenes.length;k++){st(`Making the voice ${k+1}/${scenes.length}…`);scenes[k].buf=await nvoice(scenes[k].narration,ac)}
+    else if(vc.startsWith('k:'))for(let k=0;k<scenes.length;k++){st(`Making the voice ${k+1}/${scenes.length}…`);scenes[k].buf=await kvoice(scenes[k].narration,ac,vc.slice(2))}
+    else if(vc.startsWith('o:')){if(!key('ok'))throw new Error('OpenAI voice needs an OpenAI key.');for(let k=0;k<scenes.length;k++){st(`Making the voice ${k+1}/${scenes.length}…`);scenes[k].buf=await ovoice(scenes[k].narration,ac,vc.slice(2))}}
+  }catch(e){console.warn(e);st('Voice engine failed ('+(e.message||e)+'). Using the browser voice instead.');vc='browser';scenes.forEach(s=>delete s.buf)}
+  scenes.forEach(s=>s.d=s.buf?Math.max(3,s.buf.duration+.7):Math.max(4,s.narration.split(' ').length/2.5+1));scenes.total=scenes.reduce((a,s)=>a+s.d,0);
+  if(key('pk')){let n=0;st('Finding stock footage…');await Promise.all(scenes.map(async s=>{s.v=await clip(s.query);st(`Finding stock footage… ${++n}/${scenes.length}`)}))}
+  let tab=null,tat=null;
+  if(vc==='browser'){st('Chrome will ask to share this tab: pick "This tab" and tick "Share tab audio".');try{tab=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true,preferCurrentTab:true});tat=tab.getAudioTracks()[0]}catch(e){}}
+  const dest=ac.createMediaStreamDestination();music(ac,tat?ac.destination:dest,vc==='browser'?.12:.06);
+  const T0=ac.currentTime+.4;let off=0;scenes.forEach(s=>{if(s.buf){const n=ac.createBufferSource();n.buffer=s.buf;n.connect(dest);n.start(T0+off+.15)}off+=s.d});
+  const stream=cv.captureStream(30);stream.addTrack(tat||dest.stream.getAudioTracks()[0]);
+  const mt=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));ext=mt.startsWith('video/mp4')?'mp4':'webm';
+  const rec=new MediaRecorder(stream,{mimeType:mt,videoBitsPerSecond:W>2500?35e6:W>1500?14e6:7e6}),ch=[];rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.start(1000);
+  st(`Recording ${W}×${H} in real time (${fmt(scenes.total)})…`);let ci=-1;
+  try{await new Promise(res=>{(function f(){const t=ac.currentTime-T0;if(t>=scenes.total)return res();const i=draw(Math.max(0,t));
+    if(vc==='browser'&&i!==ci){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(scenes[i].narration))}ci=i;$('pb').style.width=Math.max(0,t/scenes.total*100)+'%';requestAnimationFrame(f)})()})}
+  finally{await new Promise(r=>{rec.onstop=r;rec.stop()});speechSynthesis.cancel();if(tab)tab.getTracks().forEach(t=>t.stop());scenes.forEach(s=>s.v&&s.v.pause());ac.close()}
+  vblob=new Blob(ch,{type:mt.split(';')[0]});$('vid').src=URL.createObjectURL(vblob);$('out').hidden=false;mkMeta();
+  st('Done! Your video is ready below.');$('pb').style.width='100%';$('vid').scrollIntoView({behavior:'smooth'})}
+const run=f=>async()=>{if(busy)return;busy=true;$('go').disabled=$('sc1').disabled=true;try{await f()}catch(e){console.error(e);st('Error: '+(e.message||e))}busy=false;$('go').disabled=$('sc1').disabled=false};
+$('sc1').onclick=run(step1);$('go').onclick=run(make);
+$('dl').onclick=()=>save(vblob,'video.'+ext);
+$('cp').onclick=()=>{$('meta').select();document.execCommand('copy');st('Copied. Paste into YouTube.')};
+$('th').onclick=async()=>{if(busy||!scenes.length)return;curI=-1;draw(Math.min(1.5,scenes[0].d-.5));const u=Math.min(W,H)/1080;cx.save();cx.fillStyle='rgba(0,0,0,.55)';cx.fillRect(0,H*.6,W,H*.4);cx.fillStyle='#ffe14d';cx.textAlign='center';cx.textBaseline='middle';cx.font=`900 ${100*u}px system-ui,sans-serif`;
+  wrap((ytitle||'').toUpperCase(),W*.9).slice(0,2).forEach((l,k)=>cx.fillText(l,W/2,H*.74+k*115*u));cx.restore();save(await new Promise(r=>cv.toBlob(r,'image/jpeg',.92)),'thumbnail.jpg')};
+if(isApp()){$('vc').value='native';$('res').value='720'}
+scenes=[{headline:'Your video starts here',narration:'Type a topic and press make video.',d:5}];scenes.total=5;ytitle='Free Video Studio';draw(1);
+</script></body></html>
